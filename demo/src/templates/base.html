@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}TaskApp{% endblock %}</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+               background: #F9FAFB; color: #111827; }
+        a { color: #2563EB; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .btn { display: inline-block; padding: 0.5rem 1.25rem; border-radius: 0.375rem;
+               font-size: 0.875rem; font-weight: 500; cursor: pointer; border: none;
+               transition: opacity .15s; }
+        .btn:hover { opacity: 0.9; }
+        .btn-primary { background: #2563EB; color: #fff; }
+        .btn-secondary { background: #E5E7EB; color: #374151; }
+        .btn-danger { background: #DC2626; color: #fff; }
+        .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 9999px;
+                 font-size: 0.7rem; font-weight: 600; text-transform: uppercase; }
+        .badge-high { background: #FEE2E2; color: #B91C1C; }
+        .badge-medium { background: #FEF3C7; color: #92400E; }
+        .badge-low { background: #F3F4F6; color: #6B7280; }
+        .badge-todo { background: #F3F4F6; color: #6B7280; }
+        .badge-inprogress { background: #FEF3C7; color: #92400E; }
+        .badge-done { background: #DCFCE7; color: #166534; }
+        .alert { padding: 0.75rem 1rem; border-radius: 0.375rem; margin-bottom: 1rem;
+                 font-size: 0.875rem; }
+        .alert-error { background: #FEE2E2; color: #B91C1C; }
+        .alert-success { background: #DCFCE7; color: #166534; }
+        input, select, textarea {
+            width: 100%; padding: 0.5rem 0.75rem; border: 1px solid #D1D5DB;
+            border-radius: 0.375rem; font-size: 0.875rem; color: #111827;
+            background: #fff; font-family: inherit;
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none; border-color: #2563EB;
+            box-shadow: 0 0 0 3px rgba(37,99,235,.15);
+        }
+        label { display: block; font-size: 0.875rem; font-weight: 500;
+                color: #374151; margin-bottom: 0.35rem; }
+        .form-group { margin-bottom: 1.25rem; }
+        .char-count { font-size: 0.75rem; color: #9CA3AF; text-align: right;
+                      margin-top: 0.25rem; }
+        nav { background: #fff; border-bottom: 1px solid #E5E7EB;
+              padding: 0 1.5rem; display: flex; align-items: center;
+              height: 3.5rem; gap: 1rem; position: sticky; top: 0; z-index: 10; }
+        nav .logo { font-weight: 700; font-size: 1.1rem; color: #2563EB; }
+        nav .spacer { flex: 1; }
+        nav .search-wrap { position: relative; }
+        nav .search-wrap input { width: 16rem; padding-left: 2rem; }
+        nav .search-icon { position: absolute; left: 0.6rem; top: 50%;
+                           transform: translateY(-50%); color: #9CA3AF; font-size: .9rem; }
+        .main { max-width: 56rem; margin: 0 auto; padding: 2rem 1.5rem; }
+        .card { background: #fff; border: 1px solid #E5E7EB; border-radius: 0.5rem;
+                padding: 1rem 1.25rem; }
+        .toast { position: fixed; top: 4rem; left: 50%; transform: translateX(-50%);
+                 padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-size: 0.875rem;
+                 font-weight: 500; z-index: 50; display: none; }
+        .toast.success { background: #DCFCE7; color: #166534; border: 1px solid #BBF7D0; }
+        .toast.error { background: #FEE2E2; color: #B91C1C; border: 1px solid #FECACA; }
+    </style>
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    {% block nav %}
+    <nav>
+        <span class="logo">☑ TaskApp</span>
+        {% if show_search is not false %}
+        <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input type="search" id="globalSearch" placeholder="Search tasks..." aria-label="Search tasks">
+        </div>
+        {% endif %}
+        <span class="spacer"></span>
+        <span id="userBadge" style="font-size:.875rem;color:#6B7280;"></span>
+        <a href="/login" id="logoutLink" class="btn btn-secondary" style="font-size:.8rem;padding:.35rem .9rem;">Logout</a>
+    </nav>
+    {% endblock %}
+
+    <div id="toast" class="toast" role="alert"></div>
+
+    {% block content %}{% endblock %}
+
+    <script>
+        // ── Helpers ────────────────────────────────────────────────────────────
+        const API = (path, opts = {}) => {
+            const token = localStorage.getItem('token');
+            return fetch(path, {
+                headers: { 'Content-Type': 'application/json',
+                           ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                ...opts,
+            });
+        };
+
+        function showToast(msg, type = 'success') {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = `toast ${type}`;
+            t.style.display = 'block';
+            setTimeout(() => { t.style.display = 'none'; }, 4000);
+        }
+
+        function requireAuth() {
+            if (!localStorage.getItem('token') && !['/', '/login', '/register'].includes(location.pathname)) {
+                location.href = '/login';
+            }
+        }
+
+        function setupNav() {
+            const user = JSON.parse(localStorage.getItem('user') || 'null');
+            if (user) {
+                const initials = user.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+                document.getElementById('userBadge').textContent = initials + ' · ' + user.name;
+            }
+            document.getElementById('logoutLink')?.addEventListener('click', e => {
+                e.preventDefault();
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+                location.href = '/login';
+            });
+        }
+
+        requireAuth();
+        setupNav();
+    </script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>

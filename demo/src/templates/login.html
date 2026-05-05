@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Sign In – TaskApp{% endblock %}
+{% block nav %}{% endblock %}
+
+{% block content %}
+<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F9FAFB;">
+    <div style="width:100%;max-width:24rem;">
+        <div style="text-align:center;margin-bottom:2rem;">
+            <span style="font-size:2rem;">☑</span>
+            <h1 style="font-size:1.5rem;font-weight:700;color:#2563EB;margin-top:.5rem;">TaskApp</h1>
+        </div>
+        <div class="card">
+            <h2 style="font-size:1.125rem;font-weight:600;margin-bottom:1.5rem;">Sign in to your account</h2>
+            <div id="errorMsg" class="alert alert-error" style="display:none;"></div>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" name="email" required autocomplete="email" autofocus>
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.5rem;" id="submitBtn">
+                    Sign in
+                </button>
+            </form>
+            <p style="margin-top:1rem;font-size:.875rem;text-align:center;color:#6B7280;">
+                Don't have an account? <a href="/register">Register here</a>
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Already logged in → redirect
+    if (localStorage.getItem('token')) location.href = '/dashboard';
+
+    document.getElementById('loginForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = document.getElementById('submitBtn');
+        const err = document.getElementById('errorMsg');
+        btn.textContent = 'Signing in…';
+        btn.disabled = true;
+        err.style.display = 'none';
+
+        const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: document.getElementById('email').value.trim(),
+                password: document.getElementById('password').value,
+            }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data.user));
+            location.href = '/dashboard';
+        } else {
+            err.textContent = data.error || 'Invalid email or password';
+            err.style.display = 'block';
+            document.getElementById('password').value = '';
+            btn.textContent = 'Sign in';
+            btn.disabled = false;
+        }
+    });
+</script>
+{% endblock %}
