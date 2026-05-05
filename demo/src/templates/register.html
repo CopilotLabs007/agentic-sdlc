@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Create Account – TaskApp{% endblock %}
+{% block nav %}{% endblock %}
+
+{% block content %}
+<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F9FAFB;">
+    <div style="width:100%;max-width:24rem;">
+        <div style="text-align:center;margin-bottom:2rem;">
+            <span style="font-size:2rem;">☑</span>
+            <h1 style="font-size:1.5rem;font-weight:700;color:#2563EB;margin-top:.5rem;">TaskApp</h1>
+        </div>
+        <div class="card">
+            <h2 style="font-size:1.125rem;font-weight:600;margin-bottom:1.5rem;">Create your account</h2>
+            <div id="errorMsg" class="alert alert-error" style="display:none;"></div>
+            <form id="registerForm">
+                <div class="form-group">
+                    <label for="name">Full name</label>
+                    <input type="text" id="name" name="name" required autocomplete="name" autofocus maxlength="100">
+                </div>
+                <div class="form-group">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" name="email" required autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required minlength="8" autocomplete="new-password">
+                    <p style="font-size:.75rem;color:#9CA3AF;margin-top:.25rem;">Must be at least 8 characters</p>
+                </div>
+                <div class="form-group">
+                    <label for="confirm">Confirm password</label>
+                    <input type="password" id="confirm" name="confirm" required autocomplete="new-password">
+                    <p id="confirmError" style="font-size:.75rem;color:#B91C1C;margin-top:.25rem;display:none;">Passwords do not match</p>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.5rem;" id="submitBtn">
+                    Create account
+                </button>
+            </form>
+            <p style="margin-top:1rem;font-size:.875rem;text-align:center;color:#6B7280;">
+                Already have an account? <a href="/login">Sign in</a>
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    if (localStorage.getItem('token')) location.href = '/dashboard';
+
+    document.getElementById('confirm').addEventListener('input', () => {
+        const match = document.getElementById('password').value === document.getElementById('confirm').value;
+        document.getElementById('confirmError').style.display = match ? 'none' : 'block';
+    });
+
+    document.getElementById('registerForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = document.getElementById('submitBtn');
+        const err = document.getElementById('errorMsg');
+
+        if (document.getElementById('password').value !== document.getElementById('confirm').value) {
+            document.getElementById('confirmError').style.display = 'block';
+            return;
+        }
+
+        btn.textContent = 'Creating account…';
+        btn.disabled = true;
+        err.style.display = 'none';
+
+        const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: document.getElementById('name').value.trim(),
+                email: document.getElementById('email').value.trim(),
+                password: document.getElementById('password').value,
+            }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data.user));
+            location.href = '/dashboard';
+        } else {
+            err.textContent = data.error || 'Registration failed. Please try again.';
+            err.style.display = 'block';
+            btn.textContent = 'Create account';
+            btn.disabled = false;
+        }
+    });
+</script>
+{% endblock %}

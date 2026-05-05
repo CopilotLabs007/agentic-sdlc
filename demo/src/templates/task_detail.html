@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Task Detail – TaskApp{% endblock %}
+
+{% block content %}
+<div class="main" style="max-width:42rem;">
+    <a href="/dashboard" style="font-size:.875rem;color:#6B7280;">← Back to dashboard</a>
+
+    <div id="taskContent" style="margin-top:1.25rem;">
+        <p style="color:#9CA3AF;text-align:center;padding:3rem 0;">Loading…</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const TASK_ID = {{ task_id }};
+    let currentTask = null;
+
+    async function loadTask() {
+        const res = await API(`/api/tasks/${TASK_ID}`);
+        if (res.status === 403) { showToast('Access denied', 'error'); return; }
+        if (!res.ok) { showToast('Task not found', 'error'); return; }
+        const data = await res.json();
+        currentTask = data.task;
+        renderTask(currentTask);
+    }
+
+    function renderTask(t) {
+        const me = JSON.parse(localStorage.getItem('user') || '{}');
+        const isOwner = t.owner?.id === me.id;
+        const ownerName = t.owner?.id === me.id ? 'You' : (t.owner?.name || '—');
+        const assigneeName = !t.assignee ? '—' : (t.assignee.id === me.id ? 'You' : t.assignee.name);
+        const dueTxt = t.due_date ? new Date(t.due_date + 'T00:00:00').toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric' }) : '—';
+        const overdue = t.due_date && t.status !== 'done' && new Date(t.due_date) < new Date(new Date().toDateString());
+
+        document.getElementById('taskContent').innerHTML = `
+        <div class="card">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1.25rem;">
+                <h1 style="font-size:1.25rem;font-weight:700;">${escHtml(t.title)}</h1>
+                <div style="display:flex;gap:.5rem;flex-shrink:0;">
+                    <a href="/tasks/${t.id}/edit" class="btn btn-secondary" style="font-size:.8rem;padding:.35rem .9rem;">✏ Edit</a>
+                    ${isOwner ? `<button class="btn btn-danger" id="deleteBtn" style="font-size:.8rem;padding:.35rem .9rem;">🗑 Delete</button>` : ''}
+                </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:1rem;margin-bottom:1.25rem;">
+                <div>
+                    <p style="font-size:.75rem;color:#9CA3AF;font-weight:600;text-transform:uppercase;margin-bottom:.25rem;">Status</p>
+                    <div>${statusWidget(t.status, isOwner || t.assignee?.id === me.id)}</div>
+                </div>
+                <div>
+                    <p style="font-size:.75rem;color:#9CA3AF;font-weight:600;text-transform:uppercase;margin-bottom:.25rem;">Priority</p>
+                    <span class="badge badge-${t.priority}">${t.priority}</span>
+                </div>
+                <div>
+                    <p style="font-size:.75rem;color:#9CA3AF;font-weight:600;text-transform:uppercase;margin-bottom:.25rem;">Due Date</p>
+                    <p style="font-size:.875rem;${overdue ? 'color:#DC2626;font-weight:500;' : ''}">${dueTxt}${overdue ? ' ⚠' : ''}</p>
+                </div>
+                <div>
+                    <p style="font-size:.75rem;color:#9CA3AF;font-weight:600;text-transform:uppercase;margin-bottom:.25rem;">Assigned to</p>
+                    <p style="font-size:.875rem;">${escHtml(assigneeName)}</p>
+                </div>
+            </div>
+
+            ${t.description ? `
+            <hr style="border:none;border-top:1px solid #E5E7EB;margin:1rem 0;">
+            <div>
+                <p style="font-size:.75rem;color:#9CA3AF;font-weight:600;text-transform:uppercase;margin-bottom:.5rem;">Description</p>
+                <p style="font-size:.875rem;white-space:pre-wrap;color:#374151;">${escHtml(t.description)}</p>
+            </div>` : ''}
+
+            <hr style="border:none;border-top:1px solid #E5E7EB;margin:1rem 0;">
+            <div style="font-size:.75rem;color:#9CA3AF;">
+                Created ${new Date(t.created_at).toLocaleString()} by ${escHtml(ownerName)} &middot;
+                Updated ${new Date(t.updated_at).toLocaleString()}
+            </div>
+        </div>`;
+
+        if (isOwner || t.assignee?.id === me.id) {
+            setupStatusWidget(t);
+        }
+
+        document.getElementById('deleteBtn')?.addEventListener('click', () => {
+            if (confirm(`Delete "${t.title}"? This cannot be undone.`)) deleteTask();
+        });
+    }
+
+    function statusWidget(current, editable) {
+        if (!editable) return `<span class="badge badge-${statusClass(current)}">${current}</span>`;
+        return `<select id="statusSelect" style="width:auto;padding:.3rem .6rem;font-size:.8rem;">
+            <option value="to-do" ${current==='to-do'?'selected':''}>To-Do</option>
+            <option value="in-progress" ${current==='in-progress'?'selected':''}>In-Progress</option>
+            <option value="done" ${current==='done'?'selected':''}>Done</option>
+        </select>
+        <button id="saveStatus" class="btn btn-primary" style="font-size:.75rem;padding:.3rem .75rem;margin-left:.5rem;">Save</button>`;
+    }
+
+    function setupStatusWidget(t) {
+        document.getElementById('saveStatus')?.addEventListener('click', async () => {
+            const newStatus = document.getElementById('statusSelect').value;
+            if (newStatus === t.status) return;
+            const res = await API(`/api/tasks/${t.id}`, {
+                method: 'PUT', body: JSON.stringify({ status: newStatus })
+            });
+            if (res.ok) {
+                showToast(`Status updated to ${newStatus}`);
+                t.status = newStatus;
+            } else {
+                showToast('Failed to update status', 'error');
+            }
+        });
+    }
+
+    async function deleteTask() {
+        const res = await API(`/api/tasks/${TASK_ID}`, { method: 'DELETE' });
+        if (res.ok) {
+            location.href = '/dashboard';
+        } else {
+            showToast('Failed to delete task', 'error');
+        }
+    }
+
+    function statusClass(s) {
+        return s === 'to-do' ? 'todo' : s === 'in-progress' ? 'inprogress' : 'done';
+    }
+
+    function escHtml(s) {
+        return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    loadTask();
+</script>
+{% endblock %}

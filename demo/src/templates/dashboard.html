@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – TaskApp{% endblock %}
+
+{% block content %}
+<div class="main">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;">
+        <h1 style="font-size:1.375rem;font-weight:700;">My Tasks</h1>
+        <a href="/tasks/new" class="btn btn-primary">+ New Task</a>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="card" style="margin-bottom:1.5rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:center;">
+        <div>
+            <label for="filterStatus" style="display:inline;margin-right:.5rem;">Status:</label>
+            <select id="filterStatus" style="width:auto;padding:.35rem .75rem;">
+                <option value="">All</option>
+                <option value="to-do">To-Do</option>
+                <option value="in-progress">In-Progress</option>
+                <option value="done">Done</option>
+            </select>
+        </div>
+        <div>
+            <label for="filterPriority" style="display:inline;margin-right:.5rem;">Priority:</label>
+            <select id="filterPriority" style="width:auto;padding:.35rem .75rem;">
+                <option value="">All</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Task List -->
+    <div id="taskList">
+        <p style="color:#9CA3AF;text-align:center;padding:3rem 0;">Loading tasks…</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let allTasks = [];
+
+    async function loadTasks(status = '', priority = '', q = '') {
+        const params = new URLSearchParams();
+        if (status)   params.set('status', status);
+        if (priority) params.set('priority', priority);
+        if (q)        params.set('q', q);
+
+        const res = await API(`/api/tasks?${params}`);
+        if (!res.ok) { showToast('Failed to load tasks', 'error'); return; }
+        const data = await res.json();
+        allTasks = data.tasks;
+        renderTasks(allTasks);
+    }
+
+    function priorityBadge(p) {
+        const map = { high: 'badge-high', medium: 'badge-medium', low: 'badge-low' };
+        return `<span class="badge ${map[p] || 'badge-low'}">${p}</span>`;
+    }
+
+    function statusBadge(s) {
+        const map = { 'to-do': 'badge-todo', 'in-progress': 'badge-inprogress', 'done': 'badge-done' };
+        return `<span class="badge ${map[s] || 'badge-todo'}">${s}</span>`;
+    }
+
+    function isOverdue(task) {
+        if (!task.due_date || task.status === 'done') return false;
+        return new Date(task.due_date) < new Date(new Date().toDateString());
+    }
+
+    function renderTasks(tasks) {
+        const me = JSON.parse(localStorage.getItem('user') || '{}');
+        const list = document.getElementById('taskList');
+
+        if (!tasks.length) {
+            list.innerHTML = `<div style="text-align:center;padding:3rem 0;color:#6B7280;">
+                <div style="font-size:2.5rem;">📋</div>
+                <p style="font-size:1rem;font-weight:500;margin-top:.75rem;">No tasks found</p>
+                <p style="font-size:.875rem;">Try adjusting your filters or <a href="/tasks/new">create a new task</a>.</p>
+            </div>`;
+            return;
+        }
+
+        const overdue = tasks.filter(isOverdue);
+        const active  = tasks.filter(t => !isOverdue(t) && t.status !== 'done');
+        const done    = tasks.filter(t => t.status === 'done' && !isOverdue(t));
+
+        const section = (title, items) => {
+            if (!items.length) return '';
+            const cards = items.map(t => {
+                const ownerName = t.owner?.id === me.id ? 'You' : (t.owner?.name || '—');
+                const assigneeName = !t.assignee ? '—' : (t.assignee.id === me.id ? 'You' : t.assignee.name);
+                const dueTxt = t.due_date ? new Date(t.due_date + 'T00:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : '—';
+                const overdueStyle = isOverdue(t) ? 'border-left:3px solid #DC2626;' : '';
+                return `<a href="/tasks/${t.id}" style="text-decoration:none;color:inherit;">
+                    <div class="card" style="margin-bottom:.75rem;${overdueStyle}cursor:pointer;" onmouseover="this.style.boxShadow='0 2px 8px rgba(0,0,0,.08)'" onmouseout="this.style.boxShadow=''">
+                        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;">
+                            <span style="font-weight:500;font-size:.9375rem;">${escHtml(t.title)}</span>
+                            <div style="display:flex;gap:.4rem;flex-shrink:0;">
+                                ${priorityBadge(t.priority)}
+                                ${statusBadge(t.status)}
+                            </div>
+                        </div>
+                        <div style="font-size:.8rem;color:#6B7280;margin-top:.4rem;">
+                            Due: ${dueTxt} &middot; Owner: ${escHtml(ownerName)} &middot; Assigned: ${escHtml(assigneeName)}
+                        </div>
+                    </div>
+                </a>`;
+            }).join('');
+            return `<h2 style="font-size:.8rem;font-weight:600;text-transform:uppercase;color:#9CA3AF;letter-spacing:.06em;margin-bottom:.6rem;">${title} (${items.length})</h2>${cards}`;
+        };
+
+        list.innerHTML = section('⚠ Overdue', overdue) + section('Active', active) + section('Done', done);
+    }
+
+    function escHtml(s) {
+        return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    // Filters
+    document.getElementById('filterStatus').addEventListener('change', applyFilters);
+    document.getElementById('filterPriority').addEventListener('change', applyFilters);
+
+    function applyFilters() {
+        const status   = document.getElementById('filterStatus').value;
+        const priority = document.getElementById('filterPriority').value;
+        const q        = document.getElementById('globalSearch')?.value || '';
+        loadTasks(status, priority, q);
+    }
+
+    // Global search (debounced)
+    let debounceTimer;
+    document.getElementById('globalSearch')?.addEventListener('input', e => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => applyFilters(), 300);
+    });
+
+    loadTasks();
+</script>
+{% endblock %}
